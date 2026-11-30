@@ -20,5 +20,5 @@ for (const [send, pattern] of [[reply(403, { message: 'forbidden' }), /HTTP 403/
   assert.match(error.message, pattern);
   assert.ok(!error.message.includes(token), 'errors must not print the token');
 }
-await assert.rejects(triggerMirror({ token, repository: 'x/../y?z', send: reply(200, {}) }), /Invalid CNB release repository/);
+for (const bad of ['x/..', 'x/../y', '-x/y', 'x/y?z']) await assert.rejects(triggerMirror({ token, repository: bad, send: reply(200, {}) }), /Invalid CNB release repository/, bad);
 console.log('PASS CNB mirror trigger');

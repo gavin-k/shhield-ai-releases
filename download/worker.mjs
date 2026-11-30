@@ -13,7 +13,8 @@ export function byteRange(header, size) {
   if (!match || (match[1] === '' && match[2] === '')) return null;
   if (match[1] === '') {
     const suffix = Number(match[2]);
-    if (suffix === 0 || size === 0) return false;
+    if (size === 0) return null;
+    if (suffix === 0) return false;
     const offset = Math.max(size - suffix, 0);
     return { offset, length: size - offset };
   }
@@ -74,7 +75,7 @@ export default {
         key = prefix + name;
       }
       // Only immutable package files take ranges: the CNB mirror resumes and splits its downloads with them.
-      const file = !active && !store;
+      const file = !active && !store && /\.(?:zip|msi|deb|rpm|flatpak)$/.test(key);
       let range = null;
       if (file && request.method === 'GET' && request.headers.has('Range')) {
         const meta = await env.RELEASES.head(key);

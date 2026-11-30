@@ -3,8 +3,8 @@
 import { pathToFileURL } from 'node:url';
 
 export async function triggerMirror({ token, repository, send = fetch }) {
-  if (!token) return 'CNB_TRIGGER_TOKEN is not set; the scheduled CNB mirror will pick up this version';
-  if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/.test(repository ?? '')) throw new Error('Invalid CNB release repository');
+  if (!token) return '::warning::CNB_TRIGGER_TOKEN is not set; the scheduled CNB mirror will pick up this version';
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.-]*)+$/.test(repository ?? '')) throw new Error('Invalid CNB release repository');
   const response = await send(`https://api.cnb.cool/${repository}/-/build/start`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.cnb.api+json', 'Content-Type': 'application/json' },
@@ -18,5 +18,11 @@ export async function triggerMirror({ token, repository, send = fetch }) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(await triggerMirror({ token: process.env.CNB_TRIGGER_TOKEN, repository: process.env.CNB_RELEASE_REPOSITORY }));
+  try {
+    console.log(await triggerMirror({ token: process.env.CNB_TRIGGER_TOKEN, repository: process.env.CNB_RELEASE_REPOSITORY }));
+  } catch (error) {
+    // The step continues on error; the annotation keeps the miss visible on the run summary.
+    console.log(`::warning::CNB mirror was not started (${error.message}); the two-hourly schedule will pick this version up`);
+    process.exitCode = 1;
+  }
 }
