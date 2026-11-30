@@ -27,3 +27,5 @@ jobs:
           node scripts/mirror-distribution.test.mjs
           node scripts/r2-retention.test.mjs
           node scripts/publish-store-catalog.test.mjs
+          node scripts/download-range.test.mjs
+          node scripts/trigger-cnb-mirror.test.mjs

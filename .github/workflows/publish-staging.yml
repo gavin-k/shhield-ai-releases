@@ -86,6 +86,14 @@ jobs:
         env:
           CANDIDATE_SHA256: ${{ steps.candidate.outputs.sha256 }}
         run: node scripts/verify-downloads.mjs candidate
+      - name: Start the CNB mirror for this candidate
+        if: vars.UPDATE_DISTRIBUTION_MODE == 'mirrors'
+        # The CNB schedule still picks the candidate up within two hours if this call fails.
+        continue-on-error: true
+        env:
+          CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN }}
+          CNB_RELEASE_REPOSITORY: ${{ vars.CNB_RELEASE_REPOSITORY }}
+        run: node scripts/trigger-cnb-mirror.mjs
       - name: Retain the latest three published R2 candidate batches
         if: vars.UPDATE_DISTRIBUTION_MODE == 'mirrors'
         env:
