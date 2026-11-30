@@ -284,8 +284,9 @@ jobs:
         if: vars.UPDATE_DISTRIBUTION_MODE == 'mirrors'
         # The CNB schedule still picks the version up within two hours if this call fails.
         continue-on-error: true
+        # Without a dedicated trigger token, try the existing CNB token; a 403 only leaves a warning.
         env:
-          CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN }}
+          CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN || secrets.CNB_TOKEN }}
         run: node scripts/trigger-cnb-mirror.mjs
       - name: Retain the latest three published R2 versions
         if: vars.UPDATE_DISTRIBUTION_MODE == 'mirrors'

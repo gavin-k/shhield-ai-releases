@@ -78,6 +78,7 @@ CNB 发布者需要微信、本人手机号及平台实名认证。其公开 Rel
 | Variable | `CNB_DOWNLOAD_ORIGINS` | 精确下载跳转 origin 的 JSON 数组，与客户端策略完全一致 |
 | Variable | `CNB_UPLOAD_ORIGINS` | 精确上传 origin 的 JSON 数组，仅发布端使用 |
 | Secret | `CNB_TOKEN` | 仅目标发布仓库所需的 Release 管理和附件上传权限 |
+| Secret | `CNB_TRIGGER_TOKEN`（可选） | 只含 `repo-cnb-trigger:rw`，publish 后触发 CNB 镜像；未设置时改用 `CNB_TOKEN`，它没有该权限则只留 warning、等 CNB 定时同步 |
 
 `prepare-candidate` 使用现有 `SOURCE_DEPLOY_KEY` 读取指定源码 SHA 下的公开镜像策略；不重建原包。新增镜像策略为 `null` 的客户端可走旧全球源，但不能晋级至 `mirrors` 发布模式。原 SSH 配置保留，`legacy` staging 仍使用原 publisher。
 
