@@ -6,6 +6,25 @@ const fileName = /^[A-Za-z0-9][A-Za-z0-9_+.-]*\.(?:zip|msi|sha256|deb|rpm|flatpa
 export const storeCatalogLimits = { 'store-catalog.json': 512 * 1024, 'store-catalog.json.sig': 256 };
 const storeCatalogTypes = { 'store-catalog.json': 'application/json', 'store-catalog.json.sig': 'text/plain; charset=utf-8' };
 
+// One satisfiable `bytes=` range as {offset, length}; null serves the whole object, false is 416.
+// Multiple or malformed ranges fall back to the whole object, which RFC 9110 allows.
+export function byteRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+  if (!match || (match[1] === '' && match[2] === '')) return null;
+  if (match[1] === '') {
+    const suffix = Number(match[2]);
+    if (size === 0) return null;
+    if (suffix === 0) return false;
+    const offset = Math.max(size - suffix, 0);
+    return { offset, length: size - offset };
+  }
+  const offset = Number(match[1]);
+  if (match[2] !== '' && Number(match[2]) < offset) return null;
+  if (offset >= size) return false;
+  const end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+  return { offset, length: end - offset + 1 };
+}
+
 export function validatePointer(pointer, channel) {
   if (pointer?.schema_version !== 1 || pointer.channel !== channel ||
       !/^[a-f0-9]{64}$/.test(pointer.candidate_sha256) ||
@@ -55,7 +74,18 @@ export default {
         if (!(stablePrefix.test(prefix) || stagingPrefix.test(prefix)) || !fileName.test(name) || name === 'candidate.json') return failure(404, staging);
         key = prefix + name;
       }
-      const object = request.method === 'HEAD' ? await env.RELEASES.head(key) : await env.RELEASES.get(key);
+      // Only immutable package files take ranges: the CNB mirror resumes and splits its downloads with them.
+      const file = !active && !store && /\.(?:zip|msi|deb|rpm|flatpak)$/.test(key);
+      let range = null;
+      if (file && request.method === 'GET' && request.headers.has('Range')) {
+        const meta = await env.RELEASES.head(key);
+        if (!meta) return failure(404, staging);
+        range = byteRange(request.headers.get('Range'), meta.size);
+        if (range === false) return new Response(null, { status: 416, headers: {
+          'Content-Range': `bytes */${meta.size}`, 'Cache-Control': 'no-store', 'X-Shhield-Distribution': 'r2', ...(staging ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}),
+        } });
+      }
+      const object = request.method === 'HEAD' ? await env.RELEASES.head(key) : await env.RELEASES.get(key, range ? { range } : undefined);
       if (!object) return failure(active ? 503 : 404, staging);
       if (store && object.size > storeCatalogLimits[store[2]]) {
         await object.body?.cancel();
@@ -64,14 +94,15 @@ export default {
       const headers = new Headers();
       object.writeHttpMetadata(headers);
       if (store) headers.set('Content-Type', storeCatalogTypes[store[2]]);
-      headers.set('Content-Length', String(object.size));
+      headers.set('Content-Length', String(range ? range.length : object.size));
+      if (file) headers.set('Accept-Ranges', 'bytes');
+      if (range) headers.set('Content-Range', `bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}`);
       headers.set('ETag', object.httpEtag);
       headers.set('X-Content-Type-Options', 'nosniff');
       headers.set('X-Shhield-Distribution', 'r2');
       headers.set('Cache-Control', active || store || staging || key.endsWith('.json') || key.endsWith('.yml') ? 'no-store' : 'public, max-age=31536000, immutable');
       if (staging) headers.set('X-Robots-Tag', 'noindex, nofollow');
-      // The first client version restarts partial transfers; a Range request receives the full object.
-      return new Response(request.method === 'HEAD' ? null : object.body, { headers });
+      return new Response(request.method === 'HEAD' ? null : object.body, { status: range ? 206 : 200, headers });
     } catch {
       return failure(503, staging);
     }

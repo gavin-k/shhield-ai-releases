@@ -280,6 +280,13 @@ jobs:
         run: |
           node scripts/publish-candidate.mjs candidate
           node scripts/verify-downloads.mjs candidate
+      - name: Start the CNB mirror for this version
+        if: vars.UPDATE_DISTRIBUTION_MODE == 'mirrors'
+        # The CNB schedule still picks the version up within two hours if this call fails.
+        continue-on-error: true
+        env:
+          CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN }}
+        run: node scripts/trigger-cnb-mirror.mjs
       - name: Retain the latest three published R2 versions
         if: vars.UPDATE_DISTRIBUTION_MODE == 'mirrors'
         run: node scripts/prune-r2.mjs stable
