@@ -259,6 +259,8 @@ jobs:
           trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE_NAME }}
           files: ${{ steps.git-unsigned.outputs.files }}
+          # MinGit carries far more PE files than the two the 300 second default was sized for.
+          timeout: 1200
 
       - name: Prepare WiX MSI
         id: prepare-msi
