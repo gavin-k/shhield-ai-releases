@@ -65,4 +65,5 @@ jobs:
       source_sha: ${{ inputs.source_sha }}
       channel: staging
       signing: true
+      bundle_git: true
     secrets: inherit
