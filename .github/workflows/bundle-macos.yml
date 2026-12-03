@@ -45,6 +45,11 @@ on:
         description: 'Exact commit SHA in gavin-k/shhield-ai'
         required: true
         type: string
+      bundle_git:
+        description: 'Ship the pinned git inside the Desktop package'
+        required: false
+        default: false
+        type: boolean
 
 name: "Bundle CLI and Desktop (macOS)"
 
@@ -198,6 +203,7 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
       SHHIELD_LICENSE_CHANNEL: ${{ inputs.channel }}
+      SHHIELD_BUNDLE_GIT: ${{ inputs.bundle_git && '1' || '' }}
     permissions:
       contents: read
     outputs:
@@ -304,6 +310,7 @@ jobs:
         env:
           ARCH: ${{ inputs.target == 'x86_64-apple-darwin' && 'x64' || 'arm64' }}
           VERSION: ${{ inputs.version }}
+          EXPECT_GIT: ${{ inputs.bundle_git && '--expect-git' || '' }}
         run: |
           app_name='Shhield AI'
           out=out
@@ -320,7 +327,7 @@ jobs:
           # failed) is retried, so a missing ticket or any other check still fails at once.
           for attempt in 1 2 3 4 5; do
             status=0
-            bash scripts/verify-macos-distribution.sh "$zip" "$SHHIELD_LICENSE_CHANNEL" "$ARCH" "$VERSION" || status=$?
+            bash scripts/verify-macos-distribution.sh "$zip" "$SHHIELD_LICENSE_CHANNEL" "$ARCH" "$VERSION" ${EXPECT_GIT:+"$EXPECT_GIT"} || status=$?
             [ "$status" -eq 68 ] || break
             echo "::warning::stapler validate lost its CloudKit connection (attempt $attempt of 5)"
             sleep $((attempt * 30))

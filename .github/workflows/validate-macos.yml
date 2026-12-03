@@ -69,4 +69,5 @@ jobs:
       signing: true
       package_desktop: true
       environment: signing
+      bundle_git: true
     secrets: inherit

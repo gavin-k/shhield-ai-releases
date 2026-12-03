@@ -27,6 +27,11 @@ on:
         required: false
         type: boolean
         default: false
+      bundle_git:
+        description: 'Ship the pinned MinGit inside the Desktop package'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,6 +53,7 @@ jobs:
       package_artifact_id: ${{ steps.package.outputs.artifact-id }}
     env:
       SHHIELD_LICENSE_CHANNEL: ${{ inputs.channel }}
+      SHHIELD_BUNDLE_GIT: ${{ inputs.bundle_git && '1' || '' }}
       APP_DIR: ${{ github.workspace }}/ui/desktop/${{ inputs.channel == 'staging' && 'out-staging/Shhield AI Staging-win32-x64' || 'out/Shhield AI-win32-x64' }}
       CARGO_HOME: ${{ github.workspace }}\cargo-home
       CARGO_TARGET_DIR: ${{ github.workspace }}\target
@@ -209,6 +215,16 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      - name: Validate bundled git signing
+        if: ${{ inputs.bundle_git }}
+        shell: pwsh
+        env:
+          SIGNING: ${{ inputs.signing }}
+        run: |
+          # MinGit ships PE files without a signature; an unsigned build would install them as they are.
+          if ($env:SIGNING -ne 'true') { throw 'Bundling git requires signing' }
+          if (-not (Test-Path "$env:APP_DIR/resources/git/cmd/git.exe" -PathType Leaf)) { throw 'Bundled git is missing from the package' }
+
       - name: Sign Windows executables
         if: ${{ inputs.signing }}
         uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
@@ -219,6 +235,32 @@ jobs:
           files: |
             ${{ env.APP_DIR }}/Shhield.exe
             ${{ env.APP_DIR }}/resources/bin/shhield.exe
+
+      - name: List unsigned bundled git binaries
+        if: ${{ inputs.signing && inputs.bundle_git }}
+        id: git-unsigned
+        shell: pwsh
+        run: |
+          # PE files that already carry a valid upstream signature keep it; only the rest get ours.
+          $root = Join-Path $env:APP_DIR 'resources/git'
+          $binaries = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' })
+          if ($binaries.Count -eq 0) { throw "No PE binary found under $root" }
+          $unsigned = @($binaries | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' } | ForEach-Object { $_.FullName })
+          Write-Host "bundled git: $($binaries.Count) PE files, $($unsigned.Count) to sign"
+          "count=$($unsigned.Count)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $delimiter = "files-$([guid]::NewGuid().ToString('N'))"
+          @("files<<$delimiter") + $unsigned + @($delimiter) | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Sign bundled git binaries
+        if: ${{ inputs.signing && inputs.bundle_git && steps.git-unsigned.outputs.count != '0' }}
+        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE_NAME }}
+          files: ${{ steps.git-unsigned.outputs.files }}
+          # MinGit carries far more PE files than the two the 300 second default was sized for.
+          timeout: 1200
 
       - name: Prepare WiX MSI
         id: prepare-msi
@@ -275,6 +317,8 @@ jobs:
       - name: Verify signatures
         if: ${{ inputs.signing }}
         shell: pwsh
+        env:
+          BUNDLE_GIT: ${{ inputs.bundle_git }}
         run: |
           $manifest = Get-Content '${{ steps.prepare-msi.outputs.manifest }}' | ConvertFrom-Json
           $files = @(
@@ -282,6 +326,10 @@ jobs:
             "$env:APP_DIR/resources/bin/shhield.exe",
             '${{ steps.compile-msi.outputs.msi_file }}'
           ) + @($manifest.supportBinaries)
+          if ($env:BUNDLE_GIT -eq 'true') {
+            $files += @(Get-ChildItem -LiteralPath "$env:APP_DIR/resources/git" -Recurse -File |
+              Where-Object { $_.Extension -in '.exe', '.dll' } | ForEach-Object { $_.FullName })
+          }
           foreach ($file in $files) {
             $signature = Get-AuthenticodeSignature $file
             if ($signature.Status -ne 'Valid') { throw "Signature invalid for ${file}: $($signature.Status)" }
@@ -322,8 +370,11 @@ jobs:
       - name: Smoke MSI lifecycle
         timeout-minutes: 15
         shell: pwsh
+        env:
+          BUNDLE_GIT: ${{ inputs.bundle_git }}
         run: |
           ./scripts/verify-windows-distribution.ps1 `
+            -ExpectGit:($env:BUNDLE_GIT -eq 'true') `
             -MsiPath '${{ steps.compile-msi.outputs.msi_file }}' `
             -AppDirectory "$env:APP_DIR" `
             -Version '${{ steps.version.outputs.value }}' `
